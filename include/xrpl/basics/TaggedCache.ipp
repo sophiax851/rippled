@@ -700,13 +700,20 @@ TaggedCache<Key, T, IsKeyCache, SharedWeakUnionPointer, SharedPointerType, Hash,
     for (auto const& partition : cache_.map())
     {
         keys.clear();
+        std::chrono::milliseconds copyDuration{};
         {
             std::scoped_lock const lock(mutex_);
+            auto const copyStart = std::chrono::steady_clock::now();
             // Allocates only if this partition grew past the size read above.
             keys.reserve(partition.size());
             for (auto const& entry : partition)
                 keys.push_back(entry.first);
+            copyDuration = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - copyStart);
         }
+        // Test-build timing line, same format as the getKeys() line in #8776.
+        JLOG(journal_.debug()) << name_ << " TaggedCache forEachKeyPartition copied " << keys.size()
+                               << " keys, lock duration " << copyDuration.count() << "ms";
         // An empty partition has no keys to hand to f.
         if (keys.empty())
             continue;

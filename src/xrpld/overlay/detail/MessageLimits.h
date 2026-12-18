@@ -531,9 +531,13 @@ struct MessageLimits<protocol::TMReplayDeltaRequest> : SmallMessageLimits
 {
 };
 
+// EXPERIMENT ONLY, not for merge. Raised from kSmallMessageBytes so a proposal may carry the
+// padding a load test adds (TMProposeSet.padding).
 template <>
-struct MessageLimits<protocol::TMProposeSet> : SmallMessageLimits
+struct MessageLimits<protocol::TMProposeSet> : MessageLimitsBase
 {
+    static constexpr std::size_t kMaxPayloadBytes{kilobytes(8)};
+    static constexpr std::array<RepeatedField, 0> kRepeated{};
 };
 
 // One validation; its amendment list is the largest part, a few KB.

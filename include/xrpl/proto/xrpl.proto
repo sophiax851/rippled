@@ -151,6 +151,10 @@ message TMProposeSet {
   required uint32 closeTime = 4;
   required bytes signature = 5;  // signature of above fields
   required bytes previousledger = 6;
+
+  // EXPERIMENT ONLY, not for merge. Random bytes that make the message
+  // larger for a load test. Receivers ignore them.
+  optional bytes padding = 8;
 }
 
 enum TxSetStatus {
@@ -185,6 +189,10 @@ message TMValidation {
 
   // The serialized validation
   required bytes validation = 1;
+
+  // EXPERIMENT ONLY, not for merge. Random bytes that make the message
+  // larger for a load test. Receivers ignore them.
+  optional bytes padding = 4;
 }
 
 // An array of Endpoint messages

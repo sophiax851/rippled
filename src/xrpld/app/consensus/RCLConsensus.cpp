@@ -29,6 +29,8 @@
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/Zero.h>
 #include <xrpl/beast/utility/instrumentation.h>
+#include <xrpl/config/BasicConfig.h>
+#include <xrpl/config/Constants.h>
 #include <xrpl/consensus/CensorshipDetector.h>
 #include <xrpl/consensus/Consensus.h>
 #include <xrpl/consensus/ConsensusTypes.h>
@@ -86,6 +88,34 @@
 
 namespace xrpl {
 
+namespace {
+
+/**
+ * EXPERIMENT ONLY, not for merge. Random bytes this node adds to each proposal and validation it
+ * sends, so a load test can run with larger messages.
+ *
+ * The size is `experiment_padding_bytes` in the [overlay] section. The default, 0, adds nothing.
+ * It is capped at 7 KB so that a padded proposal stays under the 8 KB proposal message limit.
+ */
+std::string const&
+experimentPadding(Application& app)
+{
+    static constexpr std::size_t kMaxBytes{7 * 1024};
+    static std::string const kPadding = [&app] {
+        auto const bytes = std::min(
+            get<std::size_t>(
+                app.config().section(Sections::kOverlay), "experiment_padding_bytes", 0),
+            kMaxBytes);
+        std::string result(bytes, '\0');
+        if (bytes != 0)
+            cryptoPrng()(result.data(), result.size());
+        return result;
+    }();
+    return kPadding;
+}
+
+}  // namespace
+
 RCLConsensus::RCLConsensus(
     Application& app,
     std::unique_ptr<FeeVote>&& feeVote,
@@ -129,6 +159,12 @@ RCLConsensus::Adaptor::Adaptor(
     XRPL_ASSERT(valCookie_, "xrpl::RCLConsensus::Adaptor::Adaptor : nonzero cookie");
 
     JLOG(j_.info()) << "Consensus engine started (cookie: " + std::to_string(valCookie_) + ")";
+
+    if (auto const& padding = experimentPadding(app_); !padding.empty())
+    {
+        JLOG(j_.warn()) << "EXPERIMENT: adding " << padding.size()
+                        << " bytes of padding to each proposal and validation sent";
+    }
 
     if (validatorKeys_.nodeID != beast::kZero && validatorKeys_.keys)
     {
@@ -199,6 +235,9 @@ RCLConsensus::Adaptor::share(RCLCxPeerPos const& peerPos)
     auto const sig = peerPos.signature();
     prop.set_signature(sig.data(), sig.size());
 
+    if (auto const& padding = experimentPadding(app_); !padding.empty())
+        prop.set_padding(padding);
+
     app_.getOverlay().relay(prop, peerPos.suppressionID(), peerPos.publicKey());
 }
 
@@ -250,6 +289,9 @@ RCLConsensus::Adaptor::propose(RCLCxPeerPos::Proposal const& proposal)
     auto sig = signDigest(keys.publicKey, keys.secretKey, proposal.signingHash());
 
     prop.set_signature(sig.data(), sig.size());
+
+    if (auto const& padding = experimentPadding(app_); !padding.empty())
+        prop.set_padding(padding);
 
     auto const suppression = proposalUniqueId(
         proposal.position(),
@@ -899,6 +941,8 @@ RCLConsensus::Adaptor::validate(RCLCxLedger const& ledger, RCLTxSet const& txns,
     // Broadcast to all our peers:
     protocol::TMValidation val;
     val.set_validation(serialized.data(), serialized.size());
+    if (auto const& padding = experimentPadding(app_); !padding.empty())
+        val.set_padding(padding);
     app_.getOverlay().broadcast(val);
 
     // Publish to all our subscribers:

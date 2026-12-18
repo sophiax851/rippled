@@ -47,7 +47,7 @@ public:
             // Make sure that too big a memo is flagged as invalid.
             JTx memoSize = makeJtxWithMemo();
             memoSize.jv[sfMemos.jsonName][0u][sfMemo.jsonName][sfMemoData.jsonName] =
-                std::string(2020, '0');
+                std::string(16356, '0');
             env(memoSize,
                 Rpc("invalidTransaction",
                     "fails local checks: The memo exceeds the maximum allowed "
@@ -55,7 +55,7 @@ public:
 
             // This memo is just barely small enough.
             memoSize.jv[sfMemos.jsonName][0u][sfMemo.jsonName][sfMemoData.jsonName] =
-                std::string(2018, '1');
+                std::string(16354, '1');
             env(memoSize);
         }
         {

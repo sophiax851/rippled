@@ -699,8 +699,9 @@ isMemoOkay(STObject const& st, std::string& reason)
     Serializer s(2048);
     memos.add(s);
 
-    // FIXME move the memo limit into a config tunable
-    if (s.getDataLength() > 1024)
+    // EXPERIMENT ONLY, not for merge. The memo limit is raised from 1024 so a
+    // load test can submit larger transactions.
+    if (s.getDataLength() > 8192)
     {
         reason = "The memo exceeds the maximum allowed size.";
         return false;

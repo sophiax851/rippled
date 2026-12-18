@@ -26,11 +26,11 @@
 #include <xrpl/basics/chrono.h>
 #include <xrpl/basics/contract.h>
 #include <xrpl/basics/random.h>
+#include <xrpl/beast/core/LexicalCast.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/Zero.h>
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/config/BasicConfig.h>
-#include <xrpl/config/Constants.h>
 #include <xrpl/consensus/CensorshipDetector.h>
 #include <xrpl/consensus/Consensus.h>
 #include <xrpl/consensus/ConsensusTypes.h>
@@ -94,7 +94,8 @@ namespace {
  * EXPERIMENT ONLY, not for merge. Random bytes this node adds to each proposal and validation it
  * sends, so a load test can run with larger messages.
  *
- * The size is `experiment_padding_bytes` in the [overlay] section. The default, 0, adds nothing.
+ * The size is the single value of the [experiment_padding_bytes] section. Without that section
+ * nothing is added.
  * It is capped at 7 KB so that a padded proposal stays under the 8 KB proposal message limit.
  */
 std::string const&
@@ -102,9 +103,9 @@ experimentPadding(Application& app)
 {
     static constexpr std::size_t kMaxBytes{7 * 1024};
     static std::string const kPadding = [&app] {
+        auto const value = app.config().legacy("experiment_padding_bytes");
         auto const bytes = std::min(
-            get<std::size_t>(
-                app.config().section(Sections::kOverlay), "experiment_padding_bytes", 0),
+            value.empty() ? std::size_t{0} : beast::lexicalCastThrow<std::size_t>(value),
             kMaxBytes);
         std::string result(bytes, '\0');
         if (bytes != 0)

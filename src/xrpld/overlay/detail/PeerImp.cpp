@@ -46,6 +46,7 @@
 #include <xrpl/beast/utility/Zero.h>
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/consensus/Validations.h>
+#include <xrpl/core/ExperimentCounters.h>
 #include <xrpl/core/HashRouter.h>
 #include <xrpl/core/Job.h>
 #include <xrpl/core/PerfLog.h>
@@ -361,6 +362,8 @@ PeerImp::send(std::shared_ptr<Message> const& m)
         }
         else if (!self->discarded(*m))
         {
+            // EXPERIMENT ONLY, not for merge.
+            experimentCounters().sendFailedOverBytes.fetch_add(1, std::memory_order_relaxed);
             self->fail("Send queue over byte limit");
         }
     });
@@ -374,6 +377,8 @@ PeerImp::sendRelayed(std::shared_ptr<Message> const& m)
 
     if (!reserveRelayedSendQueueBytes(m->getBufferSize()))
     {
+        // EXPERIMENT ONLY, not for merge.
+        experimentCounters().sendDroppedBusy.fetch_add(1, std::memory_order_relaxed);
         JLOG(journal_.debug()) << "send queue busy, dropping relayed "
                                << TrafficCount::toString(
                                       safeCast<TrafficCount::Category>(m->getCategory()))
@@ -391,6 +396,8 @@ PeerImp::droppedOversized(Message const& m) const
     if (!m.oversized())
         return false;
 
+    // EXPERIMENT ONLY, not for merge.
+    experimentCounters().sendDroppedOversized.fetch_add(1, std::memory_order_relaxed);
     JLOG(journal_.debug()) << "dropping oversized "
                            << TrafficCount::toString(
                                   safeCast<TrafficCount::Category>(m.getCategory()))
@@ -424,6 +431,16 @@ PeerImp::enqueue(std::shared_ptr<Message> const& m)
             TrafficCount::Category::Total, m->getBuffer(self->compressionEnabled_).size());
 
         auto const sendqSize = self->sendQueue_.size();
+
+        // EXPERIMENT ONLY, not for merge. Records the queue depth this message found.
+        {
+            auto& counters = experimentCounters();
+            counters.sendqSamples.fetch_add(1, std::memory_order_relaxed);
+            counters.sendqMessagesSum.fetch_add(sendqSize, std::memory_order_relaxed);
+            counters.sendqBytesSum.fetch_add(sendqBytes, std::memory_order_relaxed);
+            ExperimentCounters::raise(counters.sendqMessagesMax, sendqSize);
+            ExperimentCounters::raise(counters.sendqBytesMax, sendqBytes);
+        }
 
         if (sendqSize < tuning::kTargetSendQueue && sendqBytes < tuning::kDropSendQueueBytes)
         {
@@ -4190,7 +4207,17 @@ PeerImp::checkPropose(
 
     XRPL_ASSERT(packet, "xrpl::PeerImp::checkPropose : non-null packet");
 
-    if (!cluster() && !peerPos.checkSign())
+    // EXPERIMENT ONLY, not for merge. Counts and times the checks that run; a proposal from a
+    // cluster peer is not checked, as before.
+    auto const sigGood = [&] {
+        if (cluster())
+            return true;
+        auto& counters = experimentCounters();
+        ExperimentTimer const timer{counters.sigProposalCount, counters.sigProposalNanos};
+        return peerPos.checkSign();
+    }();
+
+    if (!sigGood)
     {
         std::string const desc{"Proposal fails sig check"};
         JLOG(pJournal_.warn()) << desc;
@@ -4234,7 +4261,14 @@ PeerImp::checkValidation(
     UInt256 const& key,
     std::shared_ptr<protocol::TMValidation> const& packet)
 {
-    if (!val->isValid())
+    // EXPERIMENT ONLY, not for merge. Counts and times the check.
+    auto const sigGood = [&] {
+        auto& counters = experimentCounters();
+        ExperimentTimer const timer{counters.sigValidationCount, counters.sigValidationNanos};
+        return val->isValid();
+    }();
+
+    if (!sigGood)
     {
         std::string const desc{"Validation forwarded by peer is invalid"};
         JLOG(pJournal_.debug()) << desc;

@@ -10,6 +10,7 @@
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/config/BasicConfig.h>
 #include <xrpl/config/Constants.h>
+#include <xrpl/core/ExperimentCounters.h>
 #include <xrpl/core/Job.h>
 #include <xrpl/core/JobTypes.h>
 #include <xrpl/core/PerfLog.h>
@@ -19,6 +20,7 @@
 #include <xrpl/protocol/jss.h>
 #include <xrpl/server/NetworkOPs.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
@@ -284,6 +286,62 @@ PerfLogImp::run()
     }
 }
 
+namespace {
+
+/**
+ * EXPERIMENT ONLY, not for merge. The experiment counters as one object for the perf log line.
+ *
+ * Values are strings, like the other counters in the line. The send queue values cover the time
+ * since the last line and are reset here; everything else is a running total or a last value.
+ */
+json::Value
+experimentJson()
+{
+    constexpr auto relaxed = std::memory_order_relaxed;
+    auto const text = [](ExperimentCounters::Counter const& counter) {
+        return std::to_string(counter.load(relaxed));
+    };
+    auto const micros = [](ExperimentCounters::Counter const& nanos) {
+        return std::to_string(nanos.load(relaxed) / 1000);
+    };
+
+    auto& counters = experimentCounters();
+    json::Value ret(json::ValueType::Object);
+
+    ret["built_ledgers"] = text(counters.builtLedgers);
+    ret["last_built_seq"] = text(counters.lastBuiltSeq);
+    ret["tx_count"] = text(counters.txCount);
+    ret["tx_bytes"] = text(counters.txBytes);
+    ret["meta_bytes"] = text(counters.metaBytes);
+
+    ret["txq_count"] = text(counters.txqCount);
+    ret["open_ledger_tx_count"] = text(counters.openLedgerTxCount);
+
+    auto const samples = counters.sendqSamples.exchange(0, relaxed);
+    auto const messagesSum = counters.sendqMessagesSum.exchange(0, relaxed);
+    auto const bytesSum = counters.sendqBytesSum.exchange(0, relaxed);
+    ret["sendq_samples"] = std::to_string(samples);
+    ret["sendq_messages_mean"] = std::to_string(samples != 0 ? messagesSum / samples : 0);
+    ret["sendq_messages_max"] = std::to_string(counters.sendqMessagesMax.exchange(0, relaxed));
+    ret["sendq_bytes_mean"] = std::to_string(samples != 0 ? bytesSum / samples : 0);
+    ret["sendq_bytes_max"] = std::to_string(counters.sendqBytesMax.exchange(0, relaxed));
+
+    ret["send_dropped_busy"] = text(counters.sendDroppedBusy);
+    ret["send_dropped_oversized"] = text(counters.sendDroppedOversized);
+    ret["send_failed_over_bytes"] = text(counters.sendFailedOverBytes);
+
+    ret["sig_tx_count"] = text(counters.sigTxCount);
+    ret["sig_tx_us"] = micros(counters.sigTxNanos);
+    ret["sig_proposal_count"] = text(counters.sigProposalCount);
+    ret["sig_proposal_us"] = micros(counters.sigProposalNanos);
+    ret["sig_validation_count"] = text(counters.sigValidationCount);
+    ret["sig_validation_us"] = micros(counters.sigValidationNanos);
+
+    return ret;
+}
+
+}  // namespace
+
 void
 PerfLogImp::report()
 {
@@ -310,6 +368,7 @@ PerfLogImp::report()
     app_.getNodeStore().getCountsJson(report[jss::nodestore]);
     report[jss::current_activities] = counters_.currentJson();
     app_.getOPs().stateAccounting(report);
+    report["experiment"] = experimentJson();
 
     logFile_ << json::Compact{std::move(report)} << std::endl;
 }

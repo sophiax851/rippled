@@ -290,7 +290,7 @@ struct TransactionProposalCreate_test : public beast::unit_test::Suite
         {
             json::Value tx = payload();
             tx[sfMemos.jsonName][0u][sfMemo.jsonName][sfMemoData.jsonName] =
-                strHex(std::string(1100, 'A'));  // > 1024 bytes serialized
+                strHex(std::string(8200, 'A'));  // > 8192 bytes serialized (the experiment's limit)
             reject(tx, temMALFORMED);
         }
 

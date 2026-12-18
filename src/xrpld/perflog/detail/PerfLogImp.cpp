@@ -297,11 +297,11 @@ namespace {
 json::Value
 experimentJson()
 {
-    auto const relaxed = std::memory_order_relaxed;
-    auto const text = [relaxed](ExperimentCounters::Counter const& counter) {
+    constexpr auto relaxed = std::memory_order_relaxed;
+    auto const text = [](ExperimentCounters::Counter const& counter) {
         return std::to_string(counter.load(relaxed));
     };
-    auto const micros = [relaxed](ExperimentCounters::Counter const& nanos) {
+    auto const micros = [](ExperimentCounters::Counter const& nanos) {
         return std::to_string(nanos.load(relaxed) / 1000);
     };
 

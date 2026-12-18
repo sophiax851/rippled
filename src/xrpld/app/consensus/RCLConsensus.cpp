@@ -34,6 +34,7 @@
 #include <xrpl/consensus/CensorshipDetector.h>
 #include <xrpl/consensus/Consensus.h>
 #include <xrpl/consensus/ConsensusTypes.h>
+#include <xrpl/core/ExperimentCounters.h>
 #include <xrpl/core/HashRouter.h>
 #include <xrpl/core/Job.h>
 #include <xrpl/crypto/csprng.h>
@@ -70,6 +71,7 @@
 #include <xrpl.pb.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -582,6 +584,37 @@ RCLConsensus::Adaptor::doAccept(
     auto const newLCLHash = built.id();
     JLOG(j_.debug()) << "Built ledger #" << built.seq() << ": " << newLCLHash;
 
+    // EXPERIMENT ONLY, not for merge. Adds up the bytes of the transactions and of their metadata
+    // in the ledger just built. Each leaf is the transaction then its metadata, each with a length
+    // in front, so only the two lengths are read.
+    try
+    {
+        std::uint64_t txCount = 0;
+        std::uint64_t txBytes = 0;
+        std::uint64_t metaBytes = 0;
+        built.ledger->txMap().visitLeaves([&](auto const& item) {
+            SerialIter sit(item->slice());
+            auto const txLength = sit.getVLDataLength();
+            sit.skip(txLength);
+            auto const metaLength = sit.getVLDataLength();
+            ++txCount;
+            txBytes += static_cast<std::uint64_t>(txLength);
+            metaBytes += static_cast<std::uint64_t>(metaLength);
+        });
+
+        auto& counters = experimentCounters();
+        counters.txCount.fetch_add(txCount, std::memory_order_relaxed);
+        counters.txBytes.fetch_add(txBytes, std::memory_order_relaxed);
+        counters.metaBytes.fetch_add(metaBytes, std::memory_order_relaxed);
+        counters.lastBuiltSeq.store(built.seq(), std::memory_order_relaxed);
+        counters.builtLedgers.fetch_add(1, std::memory_order_relaxed);
+    }
+    catch (std::exception const& ex)
+    {
+        JLOG(j_.warn()) << "EXPERIMENT: could not size ledger #" << built.seq() << ": "
+                        << ex.what();
+    }
+
     // Tell directly connected peers that we have a new LCL
     notify(protocol::neACCEPTED_LEDGER, built, haveCorrectLCL);
 
@@ -718,6 +751,20 @@ RCLConsensus::Adaptor::doAccept(
         // Signal a potential fee change to subscribers after the open ledger
         // is created
         app_.getOPs().reportFeeChange();
+
+        // EXPERIMENT ONLY, not for merge. Records what is left in the transaction queue, and how
+        // many transactions are in the open ledger, once the open ledger has been filled.
+        try
+        {
+            auto const metrics = app_.getTxQ().getMetrics(*app_.getOpenLedger().current());
+            auto& counters = experimentCounters();
+            counters.txqCount.store(metrics.txCount, std::memory_order_relaxed);
+            counters.openLedgerTxCount.store(metrics.txInLedger, std::memory_order_relaxed);
+        }
+        catch (std::exception const& ex)
+        {
+            JLOG(j_.warn()) << "EXPERIMENT: could not read the transaction queue: " << ex.what();
+        }
     }
 
     //-------------------------------------------------------------------------

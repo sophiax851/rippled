@@ -4,6 +4,7 @@
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/beast/utility/Journal.h>
 #include <xrpl/beast/utility/instrumentation.h>
+#include <xrpl/core/ExperimentCounters.h>
 #include <xrpl/core/HashRouter.h>
 #include <xrpl/core/ServiceRegistry.h>
 #include <xrpl/ledger/ApplyView.h>
@@ -102,7 +103,13 @@ checkValidity(HashRouter& router, STTx const& tx, Rules const& rules)
 
     if (!any(flags & siggoodFlag))
     {
-        auto const sigVerify = tx.checkSign(rules);
+        // EXPERIMENT ONLY, not for merge. Counts and times the checks that run; a verdict already
+        // held by the router skips this block.
+        auto const sigVerify = [&] {
+            auto& counters = experimentCounters();
+            ExperimentTimer const timer{counters.sigTxCount, counters.sigTxNanos};
+            return tx.checkSign(rules);
+        }();
         if (!sigVerify)
         {
             router.setFlags(id, sigbadFlag);

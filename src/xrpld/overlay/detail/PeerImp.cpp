@@ -176,6 +176,18 @@ isSendQueueBusyFor(Peer const& peer, protocol::TMLedgerInfoType type)
     return type == protocol::liTS_CANDIDATE ? peer.isSendQueueOverBytes() : peer.isSendQueueBusy();
 }
 
+/**
+ * EXPERIMENT ONLY, not for merge. Records how much of the reply byte limit one reply used.
+ */
+void
+recordReplyBytes(Budget const& budget)
+{
+    auto& counters = experimentCounters();
+    ExperimentCounters::raise(counters.replyBytesMax, budget.spent());
+    if (budget.isExhausted())
+        counters.repliesAtLimit.fetch_add(1, std::memory_order_relaxed);
+}
+
 }  // namespace
 
 // TODO: Remove this exclusion once unit tests are added after the hotfix
@@ -3769,6 +3781,7 @@ PeerImp::processGetObjectByHash(std::shared_ptr<protocol::TMGetObjectByHash> con
 
     JLOG(pJournal_.trace()) << "GetObj: " << reply.objects_size() << " of " << requested << ", "
                             << budget.spent() << " bytes";
+    recordReplyBytes(budget);
 
     // The per-object charge does not see how large the objects are, so the reply is also charged
     // by its size.
@@ -4046,6 +4059,7 @@ PeerImp::doTransactions(std::shared_ptr<protocol::TMGetObjectByHash> const& pack
         tx->set_receivetimestamp(app_.getTimeKeeper().now().time_since_epoch().count());
         tx->set_deferred(txn->getSubmitResult().queued);
     }
+    recordReplyBytes(budget);
 
     if (repeats.hasRepeats())
         charge(resource::kFeeUselessData, "TMGetObjectByHash: repeated transaction hashes");
@@ -4711,6 +4725,7 @@ PeerImp::processLedgerRequest(
                                 << " distinct node IDs at depth " << queryDepth << ", return "
                                 << ledgerData.nodes_size() << " nodes, " << budget.spent()
                                 << " bytes";
+        recordReplyBytes(budget);
     }
 
     if (ledgerData.nodes_size() == 0)

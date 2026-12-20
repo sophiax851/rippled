@@ -1,6 +1,7 @@
 #include <xrpl/protocol/STTx.h>
 
 #include <xrpl/basics/Blob.h>
+#include <xrpl/basics/ExperimentCounters.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/StringUtilities.h>
 #include <xrpl/basics/base_uint.h>
@@ -468,7 +469,12 @@ singleSignHelper(STObject const& sigObject, Slice const& data)
 std::expected<void, std::string>
 STTx::checkSingleSign(STObject const& sigObject, HashPrefix prefix) const
 {
-    auto const data = getSigningData(*this, prefix);
+    // EXPERIMENT ONLY, not for merge. Times the building of the signing data.
+    auto const data = [&] {
+        auto& counters = experimentCounters();
+        ExperimentTimer const timer{counters.sigTxBuildCount, counters.sigTxBuildNanos};
+        return getSigningData(*this, prefix);
+    }();
     return singleSignHelper(sigObject, makeSlice(data));
 }
 

@@ -1,5 +1,6 @@
 #include <xrpl/protocol/PublicKey.h>
 
+#include <xrpl/basics/ExperimentCounters.h>
 #include <xrpl/basics/Slice.h>
 #include <xrpl/basics/base_uint.h>
 #include <xrpl/basics/contract.h>
@@ -308,14 +309,27 @@ verify(PublicKey const& publicKey, Slice const& m, Slice const& sig) noexcept
 {
     if (auto const type = publicKeyType(publicKey))
     {
+        // EXPERIMENT ONLY, not for merge. The timers below split a check into the part that reads
+        // the whole message and the part that does not. The calls and their order are unchanged.
+        auto& counters = experimentCounters();
         if (*type == KeyType::Secp256k1)
         {
-            return verifyDigest(publicKey, sha512Half(m), sig);
+            auto const digest = [&] {
+                ExperimentTimer const timer{
+                    counters.sigVerifyHashCount, counters.sigVerifyHashNanos};
+                return sha512Half(m);
+            }();
+            ExperimentTimer const timer{
+                counters.sigVerifyDigestCount, counters.sigVerifyDigestNanos};
+            return verifyDigest(publicKey, digest, sig);
         }
         if (*type == KeyType::Ed25519)
         {
             if (!ed25519Canonical(sig))
                 return false;
+
+            ExperimentTimer const timer{
+                counters.sigVerifyEd25519Count, counters.sigVerifyEd25519Nanos};
 
             // We internally prefix Ed25519 keys with a 0xED
             // byte to distinguish them from secp256k1 keys

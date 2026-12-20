@@ -2,6 +2,7 @@
 
 #include <xrpld/app/main/Application.h>
 
+#include <xrpl/basics/ExperimentCounters.h>
 #include <xrpl/basics/Log.h>
 #include <xrpl/basics/StringUtilities.h>
 #include <xrpl/basics/chrono.h>
@@ -10,7 +11,6 @@
 #include <xrpl/beast/utility/instrumentation.h>
 #include <xrpl/config/BasicConfig.h>
 #include <xrpl/config/Constants.h>
-#include <xrpl/core/ExperimentCounters.h>
 #include <xrpl/core/Job.h>
 #include <xrpl/core/JobTypes.h>
 #include <xrpl/core/PerfLog.h>
@@ -336,6 +336,15 @@ experimentJson()
     ret["sig_proposal_us"] = micros(counters.sigProposalNanos);
     ret["sig_validation_count"] = text(counters.sigValidationCount);
     ret["sig_validation_us"] = micros(counters.sigValidationNanos);
+
+    ret["sig_tx_build_count"] = text(counters.sigTxBuildCount);
+    ret["sig_tx_build_us"] = micros(counters.sigTxBuildNanos);
+    ret["sig_verify_hash_count"] = text(counters.sigVerifyHashCount);
+    ret["sig_verify_hash_us"] = micros(counters.sigVerifyHashNanos);
+    ret["sig_verify_digest_count"] = text(counters.sigVerifyDigestCount);
+    ret["sig_verify_digest_us"] = micros(counters.sigVerifyDigestNanos);
+    ret["sig_verify_ed25519_count"] = text(counters.sigVerifyEd25519Count);
+    ret["sig_verify_ed25519_us"] = micros(counters.sigVerifyEd25519Nanos);
 
     return ret;
 }

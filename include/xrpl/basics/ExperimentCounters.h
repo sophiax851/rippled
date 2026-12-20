@@ -48,6 +48,19 @@ struct ExperimentCounters
     Counter sigValidationCount{0};
     Counter sigValidationNanos{0};
 
+    // The steps of a signature check, timed apart. Running totals.
+    // Building the signing data of a single-signed transaction (inside sigTx).
+    Counter sigTxBuildCount{0};
+    Counter sigTxBuildNanos{0};
+    // verify(), every caller: transactions, manifests, validator lists, payment channel claims.
+    // Proposals and validations do not go through it.
+    Counter sigVerifyHashCount{0};     // secp256k1: the hash of the whole message
+    Counter sigVerifyHashNanos{0};
+    Counter sigVerifyDigestCount{0};   // secp256k1: the check of that hash, message not read
+    Counter sigVerifyDigestNanos{0};
+    Counter sigVerifyEd25519Count{0};  // Ed25519: hash and check in one library call
+    Counter sigVerifyEd25519Nanos{0};
+
     /** Raise `max` to `value` if `value` is larger. */
     static void
     raise(Counter& max, std::uint64_t value) noexcept

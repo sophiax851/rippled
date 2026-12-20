@@ -330,6 +330,9 @@ experimentJson()
     ret["send_dropped_oversized"] = text(counters.sendDroppedOversized);
     ret["send_failed_over_bytes"] = text(counters.sendFailedOverBytes);
 
+    ret["reply_bytes_max"] = std::to_string(counters.replyBytesMax.exchange(0, relaxed));
+    ret["replies_at_limit"] = text(counters.repliesAtLimit);
+
     ret["sig_tx_count"] = text(counters.sigTxCount);
     ret["sig_tx_us"] = micros(counters.sigTxNanos);
     ret["sig_proposal_count"] = text(counters.sigProposalCount);

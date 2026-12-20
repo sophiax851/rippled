@@ -40,6 +40,12 @@ struct ExperimentCounters
     Counter sendDroppedOversized{0};  // a message dropped because it was over the size limit
     Counter sendFailedOverBytes{0};   // a peer failed because its queue was over the byte limit
 
+    // Replies to a peer's request for ledger data, objects or transactions. replyBytesMax is the
+    // data bytes of the largest reply; the perf log resets it each time it reads it.
+    // repliesAtLimit is how many replies stopped at the reply byte limit, a running total.
+    Counter replyBytesMax{0};
+    Counter repliesAtLimit{0};
+
     // Signature checks performed, and the time they took. Running totals.
     Counter sigTxCount{0};
     Counter sigTxNanos{0};
